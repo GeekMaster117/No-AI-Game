@@ -1,17 +1,98 @@
-import { simulateTickRate } from "../configs/physicsConfigs.js";
+import { simulateTickRate, collisionSectionThreshold, maxCollisionSectionRecurseDepth } from "../configs/physicsConfigs.js";
 import { TypeCheck } from "../validations/typecheck.js";
 import { ReferenceCheck } from "../validations/referenceCheck.js";
 import { CustomCheck } from "../validations/customCheck.js";
+import { AccessControl } from "../validations/accessControl.js";
 import { Entity } from "../entity.js";
 import { Canvas } from "../render/canvas.js";
 import { clamp } from "../utilities/mathUtils.js";
-import { AccessControl } from "../validations/accessControl.js";
 
 export class EntitySimulate {
     static #hookedEntities = new Map();
     static #simulationStateStop = true;
     static #simulateTimeout;
     static #prevTimestamp;
+
+    static #generateCollisionPairsRecursive(x, y, width, height, inheritedEntities) {
+        TypeCheck.isInteger(x);
+        TypeCheck.isInteger(y);
+        TypeCheck.isInteger(width);
+        TypeCheck.isInteger(height);
+        CustomCheck.all([
+            [TypeCheck.isIterable, [inheritedEntities]],
+            [CustomCheck.all, [
+                [...inheritedEntities].map(entity => [TypeCheck.isInstanceOf, [entity, Entity]])
+            ]]
+        ]);
+
+        let collisionPairs = new Set();
+
+        if (inheritedEntities.size < collisionSectionThreshold) {
+            collisionPairs.add(inheritedEntities);
+            return collisionPairs;
+        }
+
+        const [halfWidth, halfHeight] = [Math.round(width / 2), Math.round(height / 2)];
+        const [sectionUL, sectionUR, sectionBL, sectionBR] = [
+            [x, y, halfWidth, halfHeight],
+            [x + halfWidth, y, halfWidth, halfHeight],
+            [x, y + halfHeight, halfWidth, halfHeight],
+            [x + halfWidth, y + halfHeight, halfWidth, halfHeight]
+        ];
+        const sectionNumber = {
+            UL: 1,
+            UR: 2,
+            BL: 3,
+            BR: 4
+        };
+
+        let entitySectionMap = new Map();
+
+        inheritedEntities.forEach(entity => {
+            const [entityX, entityY] = entity.getPosition();
+            const [entityWidth, entityHeight] = entity.getDimensions();
+
+            let sections = new Set();
+
+            if (entityX <= x + halfWidth) {
+                if (entityY <= y + halfHeight) {
+                    sections.add(sectionNumber.UL);
+
+                    if (entityX + entityWidth >= x + halfWidth) {
+                        if (entityY + entityHeight >= y + halfHeight) {
+                            sections.add(sectionNumber.UR);
+                            sections.add(sectionNumber.BL);
+                            sections.add(sectionNumber.BR);
+                        }
+                        else {
+                            sections.add(sectionNumber.UR);
+                        }
+                    }
+                }
+                else {
+                    sections.add(sectionNumber.BL);
+
+                    if (entityX + entityWidth >= x + halfWidth) {
+                        sections.add(sectionNumber.BR);
+                    }
+                }
+            }
+            else {
+                if (entityY <= y + halfHeight) {
+                    sections.add(sectionNumber.UR);
+
+                    if (entityY + entityHeight >= y + halfHeight) {
+                        sections.add(sectionNumber.BR);
+                    }
+                }
+                else {
+                    sections.add(sectionNumber.BR);
+                }
+            }
+        });
+
+        // Todo
+    }
 
     static #simulate() {
         EntitySimulate.#simulateTimeout = undefined;
